@@ -1,11 +1,12 @@
 ---
 # ============================================================
-# Playbook: Download RKE2 Artifacts
+# download.yml — Download RKE2 Artifacts from GitHub
 # ============================================================
-# Runs on localhost only. Downloads artifacts from GitHub.
-# Idempotent: skips if files already exist.
+# Runs on Ansible controller (localhost).
+# Idempotent: skips if artifacts already exist.
+# Required before apply.yml in air-gapped environments.
 #
-# Usage: ansible-playbook playbooks/01-download.yml
+# Usage: ansible-playbook playbooks/download.yml
 # ============================================================
 
 - name: Download RKE2 Artifacts to Localhost

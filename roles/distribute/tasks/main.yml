@@ -78,13 +78,6 @@
     mode: "0644"
   when: _installed_version != rke2_version
 
-- name: Copy RKE2 images tarball
-  ansible.builtin.copy:
-    src: "{{ rke2_artifacts_local_dir }}/rke2-images.linux-{{ rke2_arch }}.tar.zst"
-    dest: "{{ _remote_artifact_dir }}/rke2-images.linux-{{ rke2_arch }}.tar.zst"
-    mode: "0644"
-  when: _installed_version != rke2_version
-
 # --- Write version marker ---
 - name: Write version marker
   ansible.builtin.copy:

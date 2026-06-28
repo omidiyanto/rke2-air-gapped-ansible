@@ -110,9 +110,18 @@
   tags: [sysctl]
 
 # --- Disable Swap (always applied) ---
+- name: Check if swap is active
+  ansible.builtin.command: swapon --show --noheadings
+  register: _swap_active
+  changed_when: false
+  failed_when: false
+  tags: [swap]
+
 - name: Disable swap
   ansible.builtin.command: swapoff -a
-  when: ansible_swaptotal_mb > 0
+  when:
+    - ansible_swaptotal_mb > 0
+    - _swap_active.stdout_lines | length > 0
   changed_when: true
   tags: [swap]
 

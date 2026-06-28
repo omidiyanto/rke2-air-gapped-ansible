@@ -2,34 +2,25 @@
 # ============================================================
 # Role: destroy - Remove RKE2 installation
 # ============================================================
-# Idempotent: checks if services exist before stopping.
+# Uses official killall.sh + uninstall.sh, then directory cleanup.
+# Idempotent: checks existence before acting.
 # ============================================================
 
-- name: Check if rke2-agent service exists
-  ansible.builtin.systemd:
-    name: rke2-agent
-  register: _agent_service
-  ignore_errors: true
+- name: Check if RKE2 binary exists
+  ansible.builtin.stat:
+    path: /usr/local/bin/rke2
+  register: _rke2_binary
 
-- name: Check if rke2-server service exists
-  ansible.builtin.systemd:
-    name: rke2-server
-  register: _server_service
-  ignore_errors: true
+- name: Check for killall script
+  ansible.builtin.stat:
+    path: /usr/local/bin/rke2-killall.sh
+  register: _killall_script
 
-- name: Stop rke2-agent
-  ansible.builtin.systemd:
-    name: rke2-agent
-    state: stopped
-    enabled: false
-  when: _agent_service is succeeded
-
-- name: Stop rke2-server
-  ansible.builtin.systemd:
-    name: rke2-server
-    state: stopped
-    enabled: false
-  when: _server_service is succeeded
+- name: Stop all RKE2 processes via killall.sh
+  ansible.builtin.command: /usr/local/bin/rke2-killall.sh
+  when: _killall_script.stat.exists
+  failed_when: false
+  changed_when: true
 
 - name: Check for uninstall script
   ansible.builtin.stat:
@@ -40,18 +31,21 @@
   ansible.builtin.command: /usr/local/bin/rke2-uninstall.sh
   when: _uninstall_script.stat.exists
   failed_when: false
+  changed_when: true
 
-- name: Cleanup RKE2 directories
+- name: Remove RKE2 data directories
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
   loop:
-    - /etc/rancher/rke2
-    - /var/lib/rancher/rke2
+    - /var/lib/rancher
+    - /etc/rancher
     - /run/k3s
+    - /var/lib/kubelet
+    - /var/lib/etcd
     - "{{ rke2_artifacts_remote_dir }}"
 
-- name: Cleanup RKE2 binaries
+- name: Remove RKE2 binaries
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
@@ -60,10 +54,17 @@
     - /usr/local/bin/rke2-server
     - /usr/local/bin/rke2-agent
 
-- name: Cleanup systemd units
+- name: Find installed RKE2 systemd unit files
+  ansible.builtin.find:
+    paths: /etc/systemd/system
+    patterns: "rke2*.service"
+  register: _rke2_units
+
+- name: Remove systemd unit files
   ansible.builtin.shell: |
     rm -f /etc/systemd/system/rke2*.service
     systemctl daemon-reload
+  when: _rke2_units.files | length > 0
   changed_when: true
 
 - name: Destroy complete

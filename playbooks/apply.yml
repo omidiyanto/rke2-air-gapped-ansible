@@ -1,0 +1,141 @@
+---
+# ============================================================
+# apply.yml — RKE2 Cluster State Apply (Terraform-style)
+# ============================================================
+# Single command: ansible-playbook playbooks/apply.yml
+#
+# Auto-detects:
+#   - Fresh install vs upgrade (version-aware roles)
+#   - New nodes in inventory → auto-install + join
+#   - Orphaned nodes in K8s not in inventory → auto-drain + delete
+#   - Cilium config drift
+#
+# Upgrade/downgrade = same as install. When version differs,
+# roles handle: killall.sh → config → images → install.sh → start.
+# ============================================================
+
+# ---------------------------------------------------------------
+# Phase 1: HAProxy (always runs, idempotent)
+# ---------------------------------------------------------------
+- name: Configure HAProxy Load Balancer
+  hosts: loadbalancer
+  become: true
+  roles:
+    - role: haproxy
+
+# ---------------------------------------------------------------
+# Phase 2: Distribute artifacts (version-gated)
+# ---------------------------------------------------------------
+- name: Distribute RKE2 Artifacts
+  hosts: rke2_nodes
+  become: true
+  roles:
+    - role: distribute
+
+# ---------------------------------------------------------------
+# Phase 3: Install/upgrade servers (serial 1 for bootstrap safety)
+# ---------------------------------------------------------------
+- name: Install/Upgrade RKE2 Servers
+  hosts: rke2_servers
+  become: true
+  serial: 1
+  roles:
+    - role: rke2-server
+
+# ---------------------------------------------------------------
+# Phase 4: Install/upgrade agents
+# ---------------------------------------------------------------
+- name: Install/Upgrade RKE2 Agents
+  hosts: rke2_agents
+  become: true
+  roles:
+    - role: rke2-agent
+
+# ---------------------------------------------------------------
+# Phase 5: Reconcile — remove orphaned nodes
+# (in K8s but removed from inventory)
+# ---------------------------------------------------------------
+- name: Reconcile Orphaned Nodes
+  hosts: rke2_servers
+  become: true
+  run_once: true
+  tasks:
+    - name: Check if cluster is bootstrapped
+      ansible.builtin.stat:
+        path: "{{ rke2_token_path }}"
+      register: _bootstrap
+
+    - name: Get current K8s node list
+      ansible.builtin.shell: >
+        kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}'
+      register: _k8s_nodes_raw
+      changed_when: false
+      failed_when: false
+      when: _bootstrap.stat.exists
+
+    - name: Calculate orphaned nodes
+      ansible.builtin.set_fact:
+        _orphaned: >-
+          {{ _k8s_nodes_raw.stdout_lines
+             | default([])
+             | difference(groups['rke2_servers'] | default([])
+               + groups['rke2_agents'] | default([])) }}
+      when: _bootstrap.stat.exists
+
+    - name: Show orphaned nodes
+      ansible.builtin.debug:
+        msg: "Removing orphaned: {{ _orphaned | join(', ') }}"
+      when:
+        - _bootstrap.stat.exists
+        - _orphaned | default([]) | length > 0
+
+    - block:
+        - name: Cordon orphaned nodes
+          ansible.builtin.command: kubectl cordon {{ item }}
+          loop: "{{ _orphaned }}"
+
+        - name: Drain orphaned nodes
+          ansible.builtin.command: >
+            kubectl drain {{ item }}
+            --ignore-daemonsets --delete-emptydir-data --force
+            --timeout={{ validate_timeout }}s
+          loop: "{{ _orphaned }}"
+          ignore_errors: true
+
+        - name: Delete orphaned nodes
+          ansible.builtin.command: kubectl delete node {{ item }}
+          loop: "{{ _orphaned }}"
+      when:
+        - _bootstrap.stat.exists
+        - _orphaned | default([]) | length > 0
+
+# ---------------------------------------------------------------
+# Phase 6: Cilium HelmChartConfig
+# ---------------------------------------------------------------
+- name: Deploy Cilium HelmChartConfig
+  hosts: rke2_servers
+  become: true
+  run_once: true
+  tasks:
+    - name: Ensure manifests directory exists
+      ansible.builtin.file:
+        path: /var/lib/rancher/rke2/server/manifests
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Deploy Cilium HelmChartConfig
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../roles/rke2-server/templates/rke2-cilium-config.yaml.j2"
+        dest: /var/lib/rancher/rke2/server/manifests/rke2-cilium-config.yaml
+        owner: root
+        group: root
+        mode: "0644"
+      register: _cilium
+
+    - name: Display status
+      ansible.builtin.debug:
+        msg: >
+          Cilium {{ 'UPDATED' if _cilium.changed else 'UNCHANGED' }}.
+          RKE2 reconciles automatically.

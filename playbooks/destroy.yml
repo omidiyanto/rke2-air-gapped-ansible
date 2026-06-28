@@ -1,25 +1,25 @@
 ---
 # ============================================================
-# Playbook: Destroy RKE2 Cluster
+# destroy.yml — Remove RKE2 Cluster Completely
 # ============================================================
-# Safe teardown: workers first, then servers.
-# Uses order: reversed to drain workers before removing servers.
+# Safe teardown: workers first (reversed), then servers, then HAProxy.
+# All steps are idempotent — safe to re-run if partial failure.
 #
-# Usage: ansible-playbook playbooks/04-destroy.yml
+# Usage: ansible-playbook playbooks/destroy.yml
 # ============================================================
 
-- name: Destroy RKE2 Cluster (Workers)
+- name: Destroy RKE2 Workers
   hosts: rke2_agents
   become: true
-  order: reversed
+  order: reverse_inventory
   serial: 1
   roles:
     - role: destroy
 
-- name: Destroy RKE2 Cluster (Servers)
+- name: Destroy RKE2 Servers
   hosts: rke2_servers
   become: true
-  order: reversed
+  order: reverse_inventory
   serial: 1
   roles:
     - role: destroy

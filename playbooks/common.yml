@@ -1,14 +1,15 @@
 ---
 # ============================================================
-# Playbook: Common OS Configuration
+# common.yml — OS-level prerequisites for RKE2
 # ============================================================
-# Usage: ansible-playbook playbooks/00-common.yml --tags common
-# Default: DISABLED. Use --tags common to enable.
+# Run separately before apply.yml when OS prep is needed.
+# Controlled by group_vars: ntp_enabled, firewall_enabled.
+#
+# Usage: ansible-playbook playbooks/common.yml
 # ============================================================
 
 - name: Common OS Configuration for RKE2
   hosts: rke2_nodes
   become: true
-  tags: [never, common]
   roles:
     - role: common

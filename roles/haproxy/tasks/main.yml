@@ -31,6 +31,7 @@
 - name: Enable and start HAProxy
   ansible.builtin.systemd:
     name: haproxy
-    state: restarted
+    state: started
     enabled: true
     daemon_reload: true
+  # NOTE: Config changes trigger 'reload haproxy' handler — no force restart needed
