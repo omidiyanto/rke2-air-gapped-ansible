@@ -1,0 +1,102 @@
+---
+# ============================================================
+# Role: rke2-agent - Install and manage RKE2 agent (worker)
+# ============================================================
+# Idempotent: checks existing installation before acting.
+# ============================================================
+
+- name: Check current RKE2 agent installation
+  ansible.builtin.command: /usr/local/bin/rke2-agent --version
+  register: _rke2_agent_version_check
+  changed_when: false
+  failed_when: false
+
+- name: Set current version fact
+  ansible.builtin.set_fact:
+    _current_version: "{{ _rke2_agent_version_check.stdout | default('not_installed') }}"
+
+- name: Check if rke2-agent service exists
+  ansible.builtin.systemd:
+    name: rke2-agent
+  register: _rke2_agent_service
+  ignore_errors: true
+
+- name: Display installation status
+  ansible.builtin.debug:
+    msg: >
+      Node: {{ inventory_hostname }} |
+      Role: WORKER (agent) |
+      Installed: {{ _rke2_agent_service is succeeded }} |
+      Current version: {{ _current_version }}
+
+# --- Create required directories ---
+- name: Ensure RKE2 config directory exists
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/rancher/rke2
+    - /var/lib/rancher/rke2/agent/images
+
+# --- Install RKE2 agent (only if not installed) ---
+- name: Install RKE2 agent
+  ansible.builtin.shell: |
+    INSTALL_RKE2_ARTIFACT_PATH={{ rke2_artifacts_remote_dir }}/{{ rke2_version }} \
+    INSTALL_RKE2_TYPE=agent \
+    INSTALL_RKE2_METHOD=tar \
+    sh {{ rke2_artifacts_remote_dir }}/{{ rke2_version }}/install.sh
+  args:
+    creates: /usr/local/bin/rke2-agent
+
+# --- Stop auto-started service after install (it crashes without config) ---
+- name: Stop auto-started rke2-agent
+  ansible.builtin.systemd:
+    name: rke2-agent
+    state: stopped
+  failed_when: false
+
+- name: Reset systemd failure counter
+  ansible.builtin.command: systemctl reset-failed rke2-agent
+  failed_when: false
+
+# --- Get cluster token from first server ---
+- name: Read token from first server
+  ansible.builtin.slurp:
+    src: "{{ rke2_token_path }}"
+  register: _first_server_token
+  delegate_to: "{{ groups['rke2_servers'] | first }}"
+
+- name: Deploy RKE2 agent config
+  ansible.builtin.template:
+    src: agent-config.yaml.j2
+    dest: /etc/rancher/rke2/config.yaml
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  notify: restart rke2-agent
+
+# --- Copy air-gap images ---
+- name: Copy RKE2 Cilium images
+  ansible.builtin.copy:
+    src: "{{ rke2_artifacts_remote_dir }}/{{ rke2_version }}/rke2-images-cilium.linux-{{ rke2_arch }}.tar.zst"
+    dest: "{{ rke2_agent_images_dir }}/rke2-images-cilium.linux-{{ rke2_arch }}.tar.zst"
+    remote_src: true
+    mode: "0644"
+    force: false
+
+# --- Start service ---
+- name: Enable and start rke2-agent
+  ansible.builtin.systemd:
+    name: rke2-agent
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: RKE2 agent configuration complete
+  ansible.builtin.debug:
+    msg: >
+      {{ inventory_hostname }}: RKE2 agent installed and configured (worker node)

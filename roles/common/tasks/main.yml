@@ -1,0 +1,136 @@
+---
+# ============================================================
+# Role: common - OS-level prerequisites for RKE2
+# ============================================================
+# Default: DISABLED. Run with: --tags common
+# ============================================================
+
+# --- NTP Configuration ---
+- name: Install chrony (NTP)
+  ansible.builtin.package:
+    name: chrony
+    state: present
+  when: ntp_enabled | bool
+  tags: [ntp]
+
+- name: Deploy chrony configuration
+  ansible.builtin.template:
+    src: chrony.conf.j2
+    dest: /etc/chrony.conf
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  notify: restart chronyd
+  when: ntp_enabled | bool
+  tags: [ntp]
+
+- name: Enable and start chronyd
+  ansible.builtin.systemd:
+    name: chronyd
+    state: started
+    enabled: true
+  when: ntp_enabled | bool
+  tags: [ntp]
+
+# --- Firewall (optional) ---
+- name: Install firewalld
+  ansible.builtin.package:
+    name: firewalld
+    state: present
+  when: firewall_enabled | bool
+  tags: [firewall]
+
+- name: Enable and start firewalld
+  ansible.builtin.systemd:
+    name: firewalld
+    state: started
+    enabled: true
+  when: firewall_enabled | bool
+  tags: [firewall]
+
+- name: Open RKE2 API server port
+  ansible.posix.firewalld:
+    port: "6443/tcp"
+    permanent: true
+    state: enabled
+    immediate: true
+  when: firewall_enabled | bool
+  tags: [firewall]
+
+- name: Open RKE2 supervisor port
+  ansible.posix.firewalld:
+    port: "9345/tcp"
+    permanent: true
+    state: enabled
+    immediate: true
+  when: firewall_enabled | bool
+  tags: [firewall]
+
+- name: Open HAProxy stats port
+  ansible.posix.firewalld:
+    port: "{{ haproxy_stats_port }}/tcp"
+    permanent: true
+    state: enabled
+    immediate: true
+  when: firewall_enabled | bool
+  tags: [firewall]
+
+# --- Kernel Parameters (always applied) ---
+- name: Set net.bridge.bridge-nf-call-iptables
+  ansible.posix.sysctl:
+    name: net.bridge.bridge-nf-call-iptables
+    value: "1"
+    sysctl_set: true
+    reload: true
+  tags: [sysctl]
+
+- name: Set net.bridge.bridge-nf-call-ip6tables
+  ansible.posix.sysctl:
+    name: net.bridge.bridge-nf-call-ip6tables
+    value: "1"
+    sysctl_set: true
+    reload: true
+  tags: [sysctl]
+
+- name: Set net.ipv4.ip_forward
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_forward
+    value: "1"
+    sysctl_set: true
+    reload: true
+  tags: [sysctl]
+
+- name: Set net.ipv6.conf.all.forwarding
+  ansible.posix.sysctl:
+    name: net.ipv6.conf.all.forwarding
+    value: "1"
+    sysctl_set: true
+    reload: true
+  tags: [sysctl]
+
+# --- Disable Swap (always applied) ---
+- name: Disable swap
+  ansible.builtin.command: swapoff -a
+  when: ansible_swaptotal_mb > 0
+  changed_when: true
+  tags: [swap]
+
+- name: Remove swap from fstab
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    regexp: '.*swap.*'
+    state: absent
+  tags: [swap]
+
+# --- Install required packages ---
+- name: Install required packages
+  ansible.builtin.package:
+    name:
+      - rsync
+      - curl
+      - tar
+      - zstd
+      - iptables
+    state: present
+  tags: [packages]

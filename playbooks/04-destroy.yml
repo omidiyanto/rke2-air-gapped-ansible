@@ -1,0 +1,44 @@
+---
+# ============================================================
+# Playbook: Destroy RKE2 Cluster
+# ============================================================
+# Safe teardown: workers first, then servers.
+# Uses order: reversed to drain workers before removing servers.
+#
+# Usage: ansible-playbook playbooks/04-destroy.yml
+# ============================================================
+
+- name: Destroy RKE2 Cluster (Workers)
+  hosts: rke2_agents
+  become: true
+  order: reversed
+  serial: 1
+  roles:
+    - role: destroy
+
+- name: Destroy RKE2 Cluster (Servers)
+  hosts: rke2_servers
+  become: true
+  order: reversed
+  serial: 1
+  roles:
+    - role: destroy
+
+- name: Remove HAProxy Configuration
+  hosts: loadbalancer
+  become: true
+  tasks:
+    - name: Stop HAProxy
+      ansible.builtin.systemd:
+        name: haproxy
+        state: stopped
+        enabled: false
+
+    - name: Remove HAProxy config
+      ansible.builtin.file:
+        path: /etc/haproxy/haproxy.cfg
+        state: absent
+
+    - name: HAProxy cleanup complete
+      ansible.builtin.debug:
+        msg: "HAProxy cleaned up on {{ inventory_hostname }}"

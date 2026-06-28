@@ -1,0 +1,100 @@
+---
+# ============================================================
+# Role: distribute - Distribute artifacts from localhost to targets
+# ============================================================
+# Idempotent: skips if version marker matches.
+# ============================================================
+
+- name: Set remote artifact directory
+  ansible.builtin.set_fact:
+    _remote_artifact_dir: "{{ rke2_artifacts_remote_dir }}/{{ rke2_version }}"
+
+- name: Ensure remote artifact directory exists
+  ansible.builtin.file:
+    path: "{{ _remote_artifact_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# --- Version check for idempotency ---
+- name: Check installed version marker
+  ansible.builtin.slurp:
+    src: "{{ _remote_artifact_dir }}/.version_marker"
+  register: _version_marker
+  ignore_errors: true
+
+- name: Set installed version fact
+  ansible.builtin.set_fact:
+    _installed_version: "{{ (_version_marker.content | b64decode | trim) if _version_marker is succeeded else '' }}"
+
+- name: Display version check
+  ansible.builtin.debug:
+    msg: >
+      Requested: {{ rke2_version }} |
+      Installed: {{ _installed_version }} |
+      {{ 'SKIP - already up to date' if _installed_version == rke2_version else 'DISTRIBUTE - version mismatch or new' }}
+
+# --- Distribute files (only if version mismatch) ---
+- name: Copy RKE2 binary tarball
+  ansible.builtin.copy:
+    src: "{{ rke2_artifacts_local_dir }}/rke2.linux-{{ rke2_arch }}.tar.gz"
+    dest: "{{ _remote_artifact_dir }}/rke2.linux-{{ rke2_arch }}.tar.gz"
+    mode: "0644"
+  when: _installed_version != rke2_version
+
+- name: Copy RKE2 Cilium images
+  ansible.builtin.copy:
+    src: "{{ rke2_artifacts_local_dir }}/rke2-images-cilium.linux-{{ rke2_arch }}.tar.zst"
+    dest: "{{ _remote_artifact_dir }}/rke2-images-cilium.linux-{{ rke2_arch }}.tar.zst"
+    mode: "0644"
+  when: _installed_version != rke2_version
+
+- name: Copy RKE2 core images
+  ansible.builtin.copy:
+    src: "{{ rke2_artifacts_local_dir }}/rke2-images.linux-{{ rke2_arch }}.tar.zst"
+    dest: "{{ _remote_artifact_dir }}/rke2-images.linux-{{ rke2_arch }}.tar.zst"
+    mode: "0644"
+  when: _installed_version != rke2_version
+
+- name: Copy install script
+  ansible.builtin.copy:
+    src: "{{ rke2_artifacts_local_dir }}/install.sh"
+    dest: "{{ _remote_artifact_dir }}/install.sh"
+    mode: "0755"
+  when: _installed_version != rke2_version
+
+- name: Copy SHA256 checksums
+  ansible.builtin.copy:
+    src: "{{ rke2_artifacts_local_dir }}/sha256sum-{{ rke2_arch }}.txt"
+    dest: "{{ _remote_artifact_dir }}/sha256sum-{{ rke2_arch }}.txt"
+    mode: "0644"
+  when: _installed_version != rke2_version
+
+- name: Copy Cilium image list
+  ansible.builtin.copy:
+    src: "{{ rke2_artifacts_local_dir }}/rke2-images-cilium.linux-{{ rke2_arch }}.txt"
+    dest: "{{ _remote_artifact_dir }}/rke2-images-cilium.linux-{{ rke2_arch }}.txt"
+    mode: "0644"
+  when: _installed_version != rke2_version
+
+- name: Copy RKE2 images tarball
+  ansible.builtin.copy:
+    src: "{{ rke2_artifacts_local_dir }}/rke2-images.linux-{{ rke2_arch }}.tar.zst"
+    dest: "{{ _remote_artifact_dir }}/rke2-images.linux-{{ rke2_arch }}.tar.zst"
+    mode: "0644"
+  when: _installed_version != rke2_version
+
+# --- Write version marker ---
+- name: Write version marker
+  ansible.builtin.copy:
+    content: "{{ rke2_version }}\n"
+    dest: "{{ _remote_artifact_dir }}/.version_marker"
+    mode: "0644"
+  when: _installed_version != rke2_version
+
+- name: Distribution complete
+  ansible.builtin.debug:
+    msg: >
+      {{ 'Skipped - version ' + rke2_version + ' already present' if _installed_version == rke2_version
+         else 'Artifacts distributed successfully to ' + _remote_artifact_dir }}

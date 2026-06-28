@@ -1,0 +1,131 @@
+---
+# ============================================================
+# Role: download - Download RKE2 artifacts to localhost
+# ============================================================
+# Runs only on ansible-controller. Idempotent: skips if files exist.
+# ============================================================
+
+- name: Set artifact directory path
+  ansible.builtin.set_fact:
+    _artifact_dir: "{{ rke2_artifacts_local_dir }}"
+
+- name: Ensure artifact directory exists
+  ansible.builtin.file:
+    path: "{{ _artifact_dir }}"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  become: false
+
+- name: Check if primary tarball exists
+  ansible.builtin.stat:
+    path: "{{ _artifact_dir }}/rke2.linux-{{ rke2_arch }}.tar.gz"
+  register: _primary_tarball
+  delegate_to: localhost
+  become: false
+
+- name: Parse RKE2 version string
+  ansible.builtin.set_fact:
+    _rke2_k8s_version: "{{ rke2_version | regex_replace('\\+.*$', '') }}"
+    _rke2_release: "{{ rke2_version | regex_replace('^[^+]*\\+', '') }}"
+  delegate_to: localhost
+  become: false
+
+- name: Display download info
+  ansible.builtin.debug:
+    msg: >
+      Version: {{ rke2_version }}
+      K8s: {{ _rke2_k8s_version }}
+      Release: {{ _rke2_release }}
+      Directory: {{ _artifact_dir }}
+      Already exists: {{ _primary_tarball.stat.exists }}
+
+# --- Download artifacts (skip if primary tarball exists) ---
+- name: Download RKE2 binary tarball
+  ansible.builtin.get_url:
+    url: "https://github.com/rancher/rke2/releases/download/{{ _rke2_k8s_version }}%2B{{ _rke2_release }}/rke2.linux-{{ rke2_arch }}.tar.gz"
+    dest: "{{ _artifact_dir }}/rke2.linux-{{ rke2_arch }}.tar.gz"
+    mode: "0644"
+    timeout: 300
+  delegate_to: localhost
+  become: false
+  when: not _primary_tarball.stat.exists
+  register: _dl_binary
+
+- name: Download RKE2 Cilium images
+  ansible.builtin.get_url:
+    url: "https://github.com/rancher/rke2/releases/download/{{ _rke2_k8s_version }}%2B{{ _rke2_release }}/rke2-images-cilium.linux-{{ rke2_arch }}.tar.zst"
+    dest: "{{ _artifact_dir }}/rke2-images-cilium.linux-{{ rke2_arch }}.tar.zst"
+    mode: "0644"
+    timeout: 600
+  delegate_to: localhost
+  become: false
+  when: not _primary_tarball.stat.exists
+
+- name: Download RKE2 core images
+  ansible.builtin.get_url:
+    url: "https://github.com/rancher/rke2/releases/download/{{ _rke2_k8s_version }}%2B{{ _rke2_release }}/rke2-images.linux-{{ rke2_arch }}.tar.zst"
+    dest: "{{ _artifact_dir }}/rke2-images.linux-{{ rke2_arch }}.tar.zst"
+    mode: "0644"
+    timeout: 600
+  delegate_to: localhost
+  become: false
+  when: not _primary_tarball.stat.exists
+
+- name: Download SHA256 checksums
+  ansible.builtin.get_url:
+    url: "https://github.com/rancher/rke2/releases/download/{{ _rke2_k8s_version }}%2B{{ _rke2_release }}/sha256sum-{{ rke2_arch }}.txt"
+    dest: "{{ _artifact_dir }}/sha256sum-{{ rke2_arch }}.txt"
+    mode: "0644"
+    timeout: 60
+  delegate_to: localhost
+  become: false
+  when: not _primary_tarball.stat.exists
+
+- name: Download RKE2 Cilium image list
+  ansible.builtin.get_url:
+    url: "https://github.com/rancher/rke2/releases/download/{{ _rke2_k8s_version }}%2B{{ _rke2_release }}/rke2-images-cilium.linux-{{ rke2_arch }}.txt"
+    dest: "{{ _artifact_dir }}/rke2-images-cilium.linux-{{ rke2_arch }}.txt"
+    mode: "0644"
+    timeout: 60
+  delegate_to: localhost
+  become: false
+  when: not _primary_tarball.stat.exists
+
+- name: Download RKE2 install script
+  ansible.builtin.get_url:
+    url: "https://get.rke2.io"
+    dest: "{{ _artifact_dir }}/install.sh"
+    mode: "0755"
+    timeout: 60
+  delegate_to: localhost
+  become: false
+  when: not _primary_tarball.stat.exists
+
+# --- Verify all required files exist ---
+- name: Check required artifacts exist
+  ansible.builtin.stat:
+    path: "{{ _artifact_dir }}/{{ item }}"
+  register: _required_files
+  delegate_to: localhost
+  become: false
+  loop:
+    - "rke2.linux-{{ rke2_arch }}.tar.gz"
+    - "rke2-images-cilium.linux-{{ rke2_arch }}.tar.zst"
+    - "install.sh"
+    - "sha256sum-{{ rke2_arch }}.txt"
+
+- name: Fail if any required file is missing
+  ansible.builtin.fail:
+    msg: >
+      Missing required artifact: {{ item.item }}.
+      Run download playbook again or check GitHub release.
+  loop: "{{ _required_files.results }}"
+  when: not item.stat.exists
+  delegate_to: localhost
+  become: false
+
+- name: Download complete
+  ansible.builtin.debug:
+    msg: >
+      All artifacts for {{ rke2_version }} are present in {{ _artifact_dir }}.

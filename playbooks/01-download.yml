@@ -1,0 +1,18 @@
+---
+# ============================================================
+# Playbook: Download RKE2 Artifacts
+# ============================================================
+# Runs on localhost only. Downloads artifacts from GitHub.
+# Idempotent: skips if files already exist.
+#
+# Usage: ansible-playbook playbooks/01-download.yml
+# ============================================================
+
+- name: Download RKE2 Artifacts to Localhost
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../inventory/group_vars/all.yml
+  roles:
+    - role: download

@@ -1,0 +1,88 @@
+---
+# ============================================================
+# Role: upgrade - Rolling upgrade of RKE2
+# ============================================================
+# Compares installed version with target, upgrades if different.
+# ============================================================
+
+- name: Determine service type
+  ansible.builtin.set_fact:
+    _service_name: "{{ 'rke2-server' if (inventory_hostname in groups['rke2_servers']) else 'rke2-agent' }}"
+
+- name: Check current version
+  ansible.builtin.shell: |
+    {{ 'rke2' if (inventory_hostname in groups['rke2_servers']) else 'rke2-agent' }} --version 2>/dev/null || echo "not_installed"
+  register: _current_version_raw
+  changed_when: false
+  failed_when: false
+
+- name: Set installed version
+  ansible.builtin.set_fact:
+    _installed_version: "{{ _current_version_raw.stdout | default('not_installed') }}"
+
+- name: Determine if upgrade needed
+  ansible.builtin.set_fact:
+    _needs_upgrade: "{{ rke2_version not in _installed_version }}"
+
+- name: Display upgrade status
+  ansible.builtin.debug:
+    msg: >
+      Node: {{ inventory_hostname }} |
+      Service: {{ _service_name }} |
+      Installed: {{ _installed_version }} |
+      Target: {{ rke2_version }} |
+      {{ 'UPGRADE NEEDED' if _needs_upgrade else 'Already up to date, skipping' }}
+
+# --- Stop service before upgrade ---
+- name: Stop {{ _service_name }}
+  ansible.builtin.systemd:
+    name: "{{ _service_name }}"
+    state: stopped
+  when: _needs_upgrade | bool
+
+# --- Re-run installer (overwrites existing binary) ---
+- name: Run RKE2 installer
+  ansible.builtin.shell: |
+    INSTALL_RKE2_ARTIFACT_PATH={{ rke2_artifacts_remote_dir }}/{{ rke2_version }} \
+    INSTALL_RKE2_TYPE={{ 'server' if (_service_name == 'rke2-server') else 'agent' }} \
+    INSTALL_RKE2_METHOD=tar \
+    sh {{ rke2_artifacts_remote_dir }}/{{ rke2_version }}/install.sh
+  when: _needs_upgrade | bool
+
+# --- Copy updated images ---
+- name: Copy updated Cilium images
+  ansible.builtin.copy:
+    src: "{{ rke2_artifacts_remote_dir }}/{{ rke2_version }}/rke2-images-cilium.linux-{{ rke2_arch }}.tar.zst"
+    dest: "{{ rke2_agent_images_dir }}/rke2-images-cilium.linux-{{ rke2_arch }}.tar.zst"
+    remote_src: true
+    mode: "0644"
+  when: _needs_upgrade | bool
+
+# --- Start service ---
+- name: Start {{ _service_name }}
+  ansible.builtin.systemd:
+    name: "{{ _service_name }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: _needs_upgrade | bool
+
+# --- Wait for node to be ready ---
+- name: Wait for node to be ready
+  ansible.builtin.command: >
+    kubectl wait --for=condition=Ready node/{{ inventory_hostname }}
+    --timeout={{ validate_timeout }}s
+  register: _node_ready
+  retries: 30
+  delay: 10
+  until: _node_ready.rc == 0
+  delegate_to: "{{ groups['rke2_servers'] | first }}"
+  when:
+    - _needs_upgrade | bool
+    - inventory_hostname in groups['rke2_servers']
+
+- name: Upgrade complete
+  ansible.builtin.debug:
+    msg: >
+      {{ inventory_hostname }}: {{ 'Upgraded to' if _needs_upgrade else 'Already at' }}
+      {{ rke2_version }}

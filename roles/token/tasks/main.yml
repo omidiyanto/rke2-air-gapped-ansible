@@ -1,0 +1,34 @@
+---
+# ============================================================
+# Role: token - Extract cluster join token from first server
+# ============================================================
+
+- name: Get first server host
+  ansible.builtin.set_fact:
+    _first_server: "{{ groups['rke2_servers'] | first }}"
+
+- name: Wait for cluster token to be available
+  ansible.builtin.wait_for:
+    path: "{{ rke2_token_path }}"
+    timeout: "{{ validate_timeout }}"
+  delegate_to: "{{ _first_server }}"
+  run_once: true
+
+- name: Read cluster join token
+  ansible.builtin.slurp:
+    src: "{{ rke2_token_path }}"
+  register: _raw_token
+  delegate_to: "{{ _first_server }}"
+  run_once: true
+
+- name: Set cluster token fact
+  ansible.builtin.set_fact:
+    rke2_token: "{{ _raw_token.content | b64decode | trim }}"
+  delegate_to: "{{ _first_server }}"
+  run_once: true
+
+- name: Display token extraction
+  ansible.builtin.debug:
+    msg: "Cluster token extracted successfully from {{ _first_server }}"
+  delegate_to: "{{ _first_server }}"
+  run_once: true

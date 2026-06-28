@@ -1,0 +1,36 @@
+---
+# ============================================================
+# Playbook: Rolling Upgrade RKE2 Cluster
+# ============================================================
+# Rolling upgrade: servers first, then workers
+# Servers upgrade one at a time, workers in batches of 2.
+#
+# Prerequisites:
+#   1. Update rke2_version in group_vars/all.yml
+#   2. Run: ansible-playbook playbooks/01-download.yml
+#
+# Usage: ansible-playbook playbooks/03-upgrade.yml
+# ============================================================
+
+- name: Distribute New Version Artifacts
+  hosts: rke2_nodes
+  become: true
+  roles:
+    - role: distribute
+
+- name: "Upgrade Servers (serial: 1)"
+  hosts: rke2_servers
+  become: true
+  serial: 1
+  tags: [servers]
+  roles:
+    - role: upgrade
+
+- name: "Upgrade Workers (serial: 2)"
+  hosts: rke2_agents
+  become: true
+  serial: 2
+  tags: [workers]
+  roles:
+    - role: upgrade
+

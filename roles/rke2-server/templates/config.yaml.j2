@@ -1,0 +1,31 @@
+# {{ ansible_managed }}
+# RKE2 Server Configuration - {{ inventory_hostname }}
+
+node-name: "{{ inventory_hostname }}"
+node-ip: "{{ rke2_node_ip }}"
+node-external-ip: "{{ rke2_node_ip }}"
+
+tls-san:
+{% for san in rke2_tls_san %}
+  - "{{ san }}"
+{% endfor %}
+
+cni:
+  - {{ cni }}
+
+disable-kube-proxy: {{ disable_kube_proxy | lower }}
+
+disable:
+{% for component in rke2_disable_components %}
+  - {{ component }}
+{% endfor %}
+
+cluster-cidr: "{{ cluster_cidr }}"
+service-cidr: "{{ service_cidr }}"
+
+etcd-expose-metrics: {{ rke2_etcd_expose_metrics | lower }}
+
+{% if not (_is_first | default(false) | bool) %}
+server: "https://{{ haproxy_vip }}:{{ haproxy_registration_port }}"
+token: "{{ _server_join_token | default('') }}"
+{% endif %}

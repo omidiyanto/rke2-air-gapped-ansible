@@ -1,0 +1,66 @@
+---
+# ============================================================
+# RKE2 AIR-GAPPED CLUSTER - CENTRALIZED VARIABLES
+# ============================================================
+# Edit values here. All playbooks and roles read from this file.
+# ============================================================
+
+# --- RKE2 Version ---
+# Change this to upgrade. All playbooks will use the new version.
+rke2_version: "v1.36.2+rke2r1"
+rke2_arch: "amd64"
+
+# --- Artifacts Layout ---
+# Local controller paths
+rke2_artifacts_local_dir: "{{ playbook_dir }}/../versions/{{ rke2_version }}"
+# Remote target paths
+rke2_artifacts_remote_dir: "/opt/rke2-artifacts"
+rke2_agent_images_dir: "/var/lib/rancher/rke2/agent/images"
+rke2_install_prefix: "/usr/local"
+
+# --- Network ---
+cluster_cidr: "100.64.0.0/16"
+service_cidr: "100.65.0.0/16"
+cni: "cilium"
+disable_kube_proxy: true
+
+# --- Load Balancer (HAProxy) ---
+haproxy_vip: "10.255.255.100"
+haproxy_api_port: 6443
+haproxy_registration_port: 9345
+haproxy_stats_port: 8404
+haproxy_stats_user: "admin"
+haproxy_stats_pass: "admin"  # Override via --extra-vars or vault
+
+# --- TLS SANs (LB VIP + all server IPs) ---
+rke2_tls_san:
+  - "10.255.255.100"  # HAProxy VIP
+  - "10.255.255.101"
+  - "10.255.255.102"
+  - "10.255.255.103"
+
+# --- RKE2 Server Config ---
+rke2_disable_components:
+  - "rke2-ingress-nginx"
+  - "rke2-traefik"
+rke2_etcd_expose_metrics: false
+
+# --- Cilium Configuration ---
+cilium_device: "eth0"
+cilium_mtu: 1500
+cilium_operator_replicas: 2
+cilium_ipv4_native_routing_cidr: "100.64.0.0/16"
+
+# --- Common Role (disabled by default, enable with --tags common) ---
+ntp_enabled: false
+ntp_servers:
+  - "0.pool.ntp.org"
+  - "1.pool.ntp.org"
+firewall_enabled: false
+
+# --- Validation ---
+validate_cluster: true
+validate_timeout: 300
+
+# --- Token path (auto-managed, do not edit) ---
+rke2_token_path: "/var/lib/rancher/rke2/server/node-token"

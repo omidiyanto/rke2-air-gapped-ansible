@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+# RKE2 Agent Configuration - {{ inventory_hostname }}
+
+token: "{{ _first_server_token.content | b64decode | trim }}"
+server: "https://{{ haproxy_vip }}:{{ haproxy_registration_port }}"
+node-name: "{{ inventory_hostname }}"
+node-ip: "{{ rke2_node_ip }}"
+node-external-ip: "{{ rke2_node_ip }}"

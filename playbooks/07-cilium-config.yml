@@ -1,0 +1,37 @@
+---
+# ============================================================
+# Playbook: Apply/Update Cilium Configuration
+# ============================================================
+# Updates the HelmChartConfig for Cilium.
+# The RKE2 server picks up changes from manifests directory.
+#
+# Usage: ansible-playbook playbooks/07-cilium-config.yml
+# ============================================================
+
+- name: Deploy Updated Cilium HelmChartConfig
+  hosts: rke2_servers
+  become: true
+  run_once: true
+  tasks:
+    - name: Ensure manifests directory exists
+      ansible.builtin.file:
+        path: /var/lib/rancher/rke2/server/manifests
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Deploy Cilium HelmChartConfig
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../roles/rke2-server/templates/rke2-cilium-config.yaml.j2"
+        dest: /var/lib/rancher/rke2/server/manifests/rke2-cilium-config.yaml
+        owner: root
+        group: root
+        mode: "0644"
+      register: _cilium_config_changed
+
+    - name: Display status
+      ansible.builtin.debug:
+        msg: >
+          Cilium configuration {{ 'UPDATED' if _cilium_config_changed.changed else 'UNCHANGED' }}.
+          RKE2 will reconcile Cilium automatically.
