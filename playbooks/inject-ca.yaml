@@ -1,0 +1,17 @@
+---
+
+- name: Inject CA Cert to all nodes
+  hosts: rke2_nodes
+  become: true
+  tasks:
+    - name: Copy file ca.crt to ca-certificates directory
+      ansible.builtin.copy:
+        src: ../extras/company-ca.crt
+        dest: /usr/local/share/ca-certificates/company-ca.crt
+        owner: root
+        group: root
+        mode: '0644'
+      register: ca_cert_upload
+    - name: Update CA Certificates
+      ansible.builtin.command: update-ca-certificates
+      when: ca_cert_upload.changed 
