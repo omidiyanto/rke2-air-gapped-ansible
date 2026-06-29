@@ -95,6 +95,15 @@
     backup: true
   register: _config_changed
 
+- name: Deploy RKE2 registry config
+  ansible.builtin.template:
+    src: registries.yaml.j2
+    dest: /etc/rancher/rke2/registries.yaml
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+
 - name: Copy RKE2 Cilium images
   ansible.builtin.copy:
     src: "{{ rke2_artifacts_remote_dir }}/{{ rke2_version }}/rke2-images-cilium.linux-{{ rke2_arch }}.tar.zst"
